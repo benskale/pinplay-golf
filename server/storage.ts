@@ -1761,6 +1761,7 @@ export class DatabaseStorage implements IStorage {
 
 export class MemStorage implements IStorage {
   private gameMap: Map<string, Game> = new Map();
+  private courseProfiles: Map<string, { courseKey: string; name: string; city: string; state: string; par: number | null; pars: number[] | null; hcpRanks: number[] | null; source: string }> = new Map();
   private userMap: Map<number, User> = new Map();
   private tournamentMap: Map<string, Tournament> = new Map();
   private tournamentPlayerMap: Map<number, TournamentPlayer> = new Map();
@@ -2053,8 +2054,19 @@ export class MemStorage implements IStorage {
   async getGameSideBets(_gameId: string): Promise<SideBet[]> { return []; }
   async createSideBet(_insertBet: InsertSideBet): Promise<SideBet> { throw new Error("Not implemented in MemStorage"); }
 
-  async getCourseProfile(_courseKey: string) { return null; }
-  async upsertCourseProfile(_profile: any): Promise<void> { /* MemStorage: no-op */ }
+  async getCourseProfile(_courseKey: string) { return this.courseProfiles.get(_courseKey) || null; }
+  async upsertCourseProfile(profile: { courseKey: string; name: string; city?: string; state?: string; par?: number | null; pars?: number[] | null; hcpRanks?: number[] | null; source?: string }): Promise<void> {
+    this.courseProfiles.set(profile.courseKey, {
+      courseKey: profile.courseKey,
+      name: profile.name,
+      city: profile.city || "",
+      state: profile.state || "",
+      par: profile.par ?? null,
+      pars: profile.pars ?? null,
+      hcpRanks: profile.hcpRanks ?? null,
+      source: profile.source || "community",
+    });
+  }
   async updateSideBetStatus(_id: number, _status: string, _result?: { winnerId?: number; winnerName?: string }): Promise<SideBet | undefined> { return undefined; }
   async deleteSideBet(_id: number): Promise<void> {}
   async getMultiDayLeaderboard(_tournamentId: string, _view?: string): Promise<{ leaderboard: LeaderboardEntry[]; rounds: TournamentRound[] }> { return { leaderboard: [], rounds: [] }; }

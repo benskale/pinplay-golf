@@ -301,7 +301,7 @@ export default function GameSetup({ onGameCreated, onStepChange }: GameSetupProp
     setShowDropdown(false);
     setLoadingCourse(true);
     try {
-      const res = await fetch(`/api/courses/${course.id}`);
+      const res = await fetch(`/api/courses/${course.id}?name=${encodeURIComponent(course.name)}&city=${encodeURIComponent(course.city || "")}`);
       if (!res.ok) throw new Error();
       const detail: CourseDetail = await res.json();
       if (detail.pars?.length === 18) {

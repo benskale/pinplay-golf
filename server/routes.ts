@@ -824,7 +824,9 @@ function scorecardWarnings(pars: number[], parField: number | null | undefined, 
 
 // Golf course detail
   app.get("/api/courses/:id", async (req, res) => {
-    // OSM courses have no upstream scorecard — serve override if we have one, else 404
+    // OSM courses have no upstream scorecard — serve override if we have one,
+    // then the community cache (a card someone entered manually locks in here),
+    // else 404. The client passes name/city so we can look up the cache key.
     if (req.params.id.startsWith("osm-")) {
       const osmOverride = COURSE_OVERRIDES[req.params.id];
       if (osmOverride) {
@@ -838,6 +840,25 @@ function scorecardWarnings(pars: number[], parField: number | null | undefined, 
           hcpRanks: osmOverride.hcpRanks,
           _overridden: true,
         });
+      }
+      const qName = (req.query.name as string || "").trim().toLowerCase();
+      const qCity = (req.query.city as string || "").trim().toLowerCase();
+      if (qName) {
+        try {
+          const cached = await storage.getCourseProfile(`${qName}|${qCity}`);
+          if (cached?.pars && cached.hcpRanks) {
+            return res.json({
+              id: req.params.id,
+              name: cached.name,
+              city: cached.city,
+              state: cached.state,
+              par: cached.pars.reduce((a, b) => a + b, 0),
+              pars: cached.pars,
+              hcpRanks: cached.hcpRanks,
+              _community: true,
+            });
+          }
+        } catch {}
       }
       return res.status(404).json({ message: "International course — no scorecard data available" });
     }
@@ -888,7 +909,8 @@ function scorecardWarnings(pars: number[], parField: number | null | undefined, 
 
       // Upstream had no (or partial) handicap rows: fall back to the community
       // course-profile cache before giving up — a course played correctly once
-      // keeps its real rankings forever.
+      // keeps its real rankings forever. Try the upstream name/city key first,
+      // then the client-provided key (search-result name/city).
       if (!validHcpRanks && courseName) {
         const key = `${courseName.trim().toLowerCase()}|${(data.city || "").trim().toLowerCase()}`;
         try {
@@ -897,6 +919,21 @@ function scorecardWarnings(pars: number[], parField: number | null | undefined, 
             validHcpRanks = cached.hcpRanks;
           }
         } catch {}
+      }
+      if (!validHcpRanks) {
+        const qName = (req.query.name as string || "").trim().toLowerCase();
+        const qCity = (req.query.city as string || "").trim().toLowerCase();
+        if (qName) {
+          try {
+            const cached = await storage.getCourseProfile(`${qName}|${qCity}`);
+            if (cached?.hcpRanks && cached.hcpRanks.length === 18) {
+              validHcpRanks = cached.hcpRanks;
+              if (cached.pars && cached.pars.length === 18) {
+                for (let i = 0; i < 18; i++) pars[i] = cached.pars[i];
+              }
+            }
+          } catch {}
+        }
       }
 
       const parField = data.par || data.par_total;
