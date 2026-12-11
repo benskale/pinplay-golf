@@ -13,7 +13,9 @@ import { parseGameConfig, parseGameConfigWithAnswers, PRESET_CATALOG } from "./g
 const gameConnections = new Map<string, Set<WebSocket>>();
 const tournamentConnections = new Map<string, Set<WebSocket>>();
 
-const GOLF_API_BASE = "https://api.opengolfapi.org/v1";
+// 2026-12-11: repointed from the legacy /v1 base (degraded to pars-only) to the
+// current /api/v1 base — full scorecards (holes_data with handicap_index) at no cost.
+const GOLF_API_BASE = "https://api.opengolfapi.org/api/v1";
 
 // Known course data overrides — corrects bad OpenGolfAPI data (wrong pars, missing handicap ranks)
 // Add entries here when the API returns incorrect scorecard data for a course.
@@ -859,12 +861,23 @@ function scorecardWarnings(pars: number[], parField: number | null | undefined, 
       const data = await fetchGolfApi(`/courses/${req.params.id}`);
       const pars: number[] = [];
       const hcpRanks: number[] = [];
-      const rawHoleCount = Array.isArray(data.scorecard) ? data.scorecard.length : 0;
-      if (Array.isArray(data.scorecard) && data.scorecard.length > 0) {
-        const sorted = [...data.scorecard].sort((a: any, b: any) => (a.hole ?? a.hole_number ?? 0) - (b.hole ?? b.hole_number ?? 0));
+      // Current /api/v1 shape: holes_data[] with number/par/handicap_index (+ practice
+      // holes numbered 19+ which we drop). Legacy /v1 shape: scorecard[] — kept as fallback.
+      const holesRaw: any[] =
+        Array.isArray(data.holes_data) && data.holes_data.length > 0
+          ? data.holes_data.filter((h: any) => {
+              const n = h.number ?? h.hole ?? h.hole_number ?? 0;
+              return n >= 1 && n <= 18;
+            })
+          : Array.isArray(data.scorecard)
+            ? data.scorecard
+            : [];
+      const rawHoleCount = holesRaw.length;
+      if (rawHoleCount > 0) {
+        const sorted = [...holesRaw].sort((a: any, b: any) => (a.number ?? a.hole ?? a.hole_number ?? 0) - (b.number ?? b.hole ?? b.hole_number ?? 0));
         sorted.forEach((h: any) => {
           pars.push(h.par || 4);
-          const rank = h.handicap ?? h.stroke_index ?? h.hcp ?? h.handicap_index ?? h.strokeIndex ?? h.si ?? h.difficulty ?? null;
+          const rank = h.handicap_index ?? h.handicap ?? h.stroke_index ?? h.hcp ?? h.strokeIndex ?? h.si ?? h.difficulty ?? null;
           hcpRanks.push(rank);
         });
       }
