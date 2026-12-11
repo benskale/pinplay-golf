@@ -51,7 +51,7 @@ export function ScorecardManualEntry({ courseName, city, state, onConfirmed, onC
 
   const present = new Set(hcps.filter((h) => h >= 1 && h <= 18));
   const missing = Array.from({ length: 18 }, (_, i) => i + 1).filter((r) => !present.has(r));
-  const duplicates = [...present].filter((r) => hcps.filter((h) => h === r).length > 1);
+  const duplicates = Array.from(present).filter((r) => hcps.filter((h) => h === r).length > 1);
   const hcpValid = missing.length === 0 && duplicates.length === 0;
 
   const setPar = (idx: number, v: number) => {
