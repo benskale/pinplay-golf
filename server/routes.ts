@@ -942,10 +942,13 @@ function scorecardWarnings(pars: number[], parField: number | null | undefined, 
   // Photo scorecard reading: image in, CANDIDATE pars/handicap rows out.
   // Nothing is saved here — the client shows the extracted numbers for review,
   // the user confirms/edits, and only then does /api/courses/manual (or game
-  // creation) persist them. Requires VISION_API_KEY (+ optional VISION_API_BASE,
-  // VISION_MODEL — OpenAI-compatible chat completions with image support).
+  // creation) persist them.
+  // Provider: fal.ai any-llm/vision via FAL_KEY (default, $0.01/read) or any
+  // OpenAI-compatible vision API via VISION_API_KEY (+ VISION_API_BASE / VISION_MODEL).
   app.post("/api/courses/photo-read", async (req, res) => {
-    if (!process.env.VISION_API_KEY) {
+    const falKey = process.env.FAL_KEY;
+    const openaiKey = process.env.VISION_API_KEY;
+    if (!falKey && !openaiKey) {
       return res.status(501).json({ message: "Photo reading is not configured — enter the card manually" });
     }
     let image = req.body?.image;
@@ -955,35 +958,54 @@ function scorecardWarnings(pars: number[], parField: number | null | undefined, 
     if (!image.startsWith("data:")) {
       image = `data:image/jpeg;base64,${image}`;
     }
+    const READ_PROMPT =
+      "This is a photo of a golf course scorecard. Read the MEN'S (or the only) par row and handicap/stroke-index row for holes 1 through 18. Reply with ONLY a JSON object, no other text, no markdown: {\"pars\": [18 numbers], \"handicaps\": [18 numbers 1-18]}. Use null for a value you genuinely cannot read. If the card has 9 holes only, still return 18 entries with nulls for the missing nine.";
     try {
-      const base = (process.env.VISION_API_BASE || "https://api.openai.com/v1").replace(/\/$/, "");
-      const model = process.env.VISION_MODEL || "gpt-4o-mini";
-      const apiRes = await fetch(`${base}/chat/completions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.VISION_API_KEY}` },
-        body: JSON.stringify({
-          model,
-          messages: [
-            {
-              role: "user",
-              content: [
-                {
-                  type: "text",
-                  text: "This is a photo of a golf course scorecard. Read the MEN'S (or the only) par row and handicap/stroke-index row for holes 1 through 18. Reply with ONLY a JSON object, no other text: {\"pars\": [18 numbers], \"handicaps\": [18 numbers 1-18]}. Use null for a value you genuinely cannot read. If the card has 9 holes only, still return 18 entries with nulls for the missing nine.",
-                },
-                { type: "image_url", image_url: { url: image } },
-              ],
-            },
-          ],
-          max_tokens: 600,
-        }),
-      });
-      if (!apiRes.ok) {
-        console.error("vision api error:", apiRes.status, (await apiRes.text()).slice(0, 300));
-        return res.status(502).json({ message: "Photo reading failed — try retaking or enter manually" });
+      let text = "";
+      if (falKey) {
+        const apiRes = await fetch("https://fal.run/fal-ai/any-llm/vision", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Key ${falKey}` },
+          body: JSON.stringify({
+            prompt: READ_PROMPT,
+            system_prompt: "Output only the JSON object requested. No markdown fences, no commentary.",
+            model: process.env.VISION_MODEL || "google/gemini-2.5-flash-lite",
+            image_urls: [image],
+            max_tokens: 600,
+          }),
+        });
+        if (!apiRes.ok) {
+          console.error("fal vision error:", apiRes.status, (await apiRes.text()).slice(0, 300));
+          return res.status(502).json({ message: "Photo reading failed — try retaking or enter manually" });
+        }
+        text = (await apiRes.json())?.output || "";
+      } else {
+        const base = (process.env.VISION_API_BASE || "https://api.openai.com/v1").replace(/\/$/, "");
+        const model = process.env.VISION_MODEL || "gpt-4o-mini";
+        const apiRes = await fetch(`${base}/chat/completions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${openaiKey}` },
+          body: JSON.stringify({
+            model,
+            messages: [
+              {
+                role: "user",
+                content: [
+                  { type: "text", text: READ_PROMPT },
+                  { type: "image_url", image_url: { url: image } },
+                ],
+              },
+            ],
+            max_tokens: 600,
+          }),
+        });
+        if (!apiRes.ok) {
+          console.error("vision api error:", apiRes.status, (await apiRes.text()).slice(0, 300));
+          return res.status(502).json({ message: "Photo reading failed — try retaking or enter manually" });
+        }
+        const completion = await apiRes.json();
+        text = completion?.choices?.[0]?.message?.content || "";
       }
-      const completion = await apiRes.json();
-      const text: string = completion?.choices?.[0]?.message?.content || "";
       const jsonMatch = text.match(/\{[\s\S]*\}/);
       if (!jsonMatch) {
         return res.status(422).json({ message: "Could not read a scorecard from this photo — retake or enter manually" });

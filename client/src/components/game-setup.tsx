@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { getGamesForPlayerCount, getMiniGamesForSetup, isLowerBetter, type GameDef, type MiniGameDef } from "@/lib/game-logic";
 import { presetToConfig } from "@/lib/preset-mappings";
+import { ScorecardPhotoEntry } from "@/components/scorecard-photo-entry";
 import { validateGameConfig } from "@/lib/config-validator";
 import { trackGame } from "@/lib/game-recovery";
 import TeamSetup from "@/components/team-setup";
@@ -93,6 +94,7 @@ export default function GameSetup({ onGameCreated, onStepChange }: GameSetupProp
   const [strokeIndexes, setStrokeIndexes] = useState<number[]>(Array.from({ length: 18 }, (_, i) => i + 1));
   const [hcpRanksSource, setHcpRanksSource] = useState<"default" | "course" | "manual">("default");
   const [showSISetup, setShowSISetup] = useState(false);
+  const [showScorecardEntry, setShowScorecardEntry] = useState(false);
   const [loadingCourse, setLoadingCourse] = useState(false);
   const [showGroupPrompt, setShowGroupPrompt] = useState(false);
   const [customPlayerCount, setCustomPlayerCount] = useState<string>("6");
@@ -327,6 +329,7 @@ export default function GameSetup({ onGameCreated, onStepChange }: GameSetupProp
       } else {
         setHcpRanksSource("default");
         setShowSISetup(true); // no data at all: only then surface manual entry
+        setShowScorecardEntry(true); // offer photo entry — one read locks the card for everyone
       }
       // Data quality check — server-side plausibility flags take priority; fall back to
       // the legacy local pars-total check. Either way: warn + auto-expand the par editor
@@ -338,6 +341,7 @@ export default function GameSetup({ onGameCreated, onStepChange }: GameSetupProp
       if (serverWarnings.length > 0 || localWarning) {
         setShowParSetup(true);
         setShowSISetup(true);
+        setShowScorecardEntry(true);
         toast({
           title: "Scorecard data may be wrong",
           description: serverWarnings.length > 0
@@ -346,6 +350,7 @@ export default function GameSetup({ onGameCreated, onStepChange }: GameSetupProp
           variant: "destructive",
         });
       } else {
+        setShowScorecardEntry(false); // clean data — no fallback panel
         const hcpNote = detail.hcpRanks
           ? " · HCP ranks auto-filled"
           : detail.pars?.length === 18
@@ -354,6 +359,7 @@ export default function GameSetup({ onGameCreated, onStepChange }: GameSetupProp
         toast({ title: "Course loaded!", description: `${detail.name} — Par ${detail.par}${hcpNote}` });
       }
     } catch {
+      setShowScorecardEntry(true); // no course data at all — photo/manual panel
       toast({ title: "Course found", description: "Scorecard data unavailable. Set pars manually.", variant: "destructive" });
     } finally {
       setLoadingCourse(false);
@@ -1623,6 +1629,29 @@ export default function GameSetup({ onGameCreated, onStepChange }: GameSetupProp
             }
             return null;
           })()}
+
+          {/* Community scorecard entry — photo or manual, locks the card for everyone */}
+          {showScorecardEntry && selectedCourse && (
+            <ScorecardPhotoEntry
+              courseName={selectedCourse.name}
+              city={selectedCourse.city}
+              state={selectedCourse.state}
+              onConfirmed={(confirmedPars, confirmedHcps) => {
+                setPars(confirmedPars);
+                setStrokeIndexes(confirmedHcps);
+                setHcpRanksSource("course");
+                setShowParSetup(false);
+                setShowSISetup(false);
+              }}
+              onManualEntry={() => {
+                setShowScorecardEntry(false);
+                setShowParSetup(true);
+                setShowSISetup(true);
+                setHcpRanksSource("manual");
+              }}
+              onClose={() => setShowScorecardEntry(false)}
+            />
+          )}
 
           {/* Scorecard Manual Override — pars */}
           <button
