@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { getGamesForPlayerCount, getMiniGamesForSetup, isLowerBetter, type GameDef, type MiniGameDef } from "@/lib/game-logic";
 import { presetToConfig } from "@/lib/preset-mappings";
-import { ScorecardPhotoEntry } from "@/components/scorecard-photo-entry";
+import { ScorecardManualEntry } from "@/components/scorecard-entry";
 import { validateGameConfig } from "@/lib/config-validator";
 import { trackGame } from "@/lib/game-recovery";
 import TeamSetup from "@/components/team-setup";
@@ -1630,9 +1630,9 @@ export default function GameSetup({ onGameCreated, onStepChange }: GameSetupProp
             return null;
           })()}
 
-          {/* Community scorecard entry — photo or manual, locks the card for everyone */}
+          {/* Community scorecard entry — manual, locks the card for everyone */}
           {showScorecardEntry && selectedCourse && (
-            <ScorecardPhotoEntry
+            <ScorecardManualEntry
               courseName={selectedCourse.name}
               city={selectedCourse.city}
               state={selectedCourse.state}
@@ -1642,12 +1642,6 @@ export default function GameSetup({ onGameCreated, onStepChange }: GameSetupProp
                 setHcpRanksSource("course");
                 setShowParSetup(false);
                 setShowSISetup(false);
-              }}
-              onManualEntry={() => {
-                setShowScorecardEntry(false);
-                setShowParSetup(true);
-                setShowSISetup(true);
-                setHcpRanksSource("manual");
               }}
               onClose={() => setShowScorecardEntry(false)}
             />
