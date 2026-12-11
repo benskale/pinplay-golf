@@ -907,6 +907,106 @@ function scorecardWarnings(pars: number[], parField: number | null | undefined, 
     }
   });
 
+// ── Community scorecard entry: manual + photo-read ───────────────────────────
+  // Locks in a reviewed scorecard (pars + handicap ranks) for a course so every
+  // future game on it auto-fills. Called after the user reviews/edits extracted
+  // or manually-entered numbers. Nothing here touches games already played.
+  app.post("/api/courses/manual", async (req, res) => {
+    try {
+      const { courseName, city, state, pars, hcpRanks } = req.body || {};
+      if (!courseName || typeof courseName !== "string" || !courseName.trim()) {
+        return res.status(400).json({ message: "Course name is required" });
+      }
+      if (!Array.isArray(pars) || pars.length !== 18 || pars.some((p: any) => typeof p !== "number" || p < 3 || p > 6)) {
+        return res.status(400).json({ message: "Pars must be 18 hole values between 3 and 6" });
+      }
+      const validHcp =
+        Array.isArray(hcpRanks) && hcpRanks.length === 18 &&
+        hcpRanks.every((r: any) => typeof r === "number" && r >= 1 && r <= 18) &&
+        new Set(hcpRanks).size === 18;
+      if (!validHcp) {
+        return res.status(400).json({ message: "Handicap ranks must be a 1-18 ranking with no repeats" });
+      }
+      const warnings = scorecardWarnings(pars, pars.reduce((a: number, b: number) => a + b, 0), 18);
+      if (warnings.length > 0) {
+        return res.status(400).json({ message: warnings[0] });
+      }
+      await rememberCourseProfile(courseName, city || "", state || "", pars, hcpRanks, "community");
+      res.json({ saved: true, courseName: courseName.trim() });
+    } catch (e) {
+      console.error("manual course save failed:", e);
+      res.status(500).json({ message: "Could not save course" });
+    }
+  });
+
+  // Photo scorecard reading: image in, CANDIDATE pars/handicap rows out.
+  // Nothing is saved here — the client shows the extracted numbers for review,
+  // the user confirms/edits, and only then does /api/courses/manual (or game
+  // creation) persist them. Requires VISION_API_KEY (+ optional VISION_API_BASE,
+  // VISION_MODEL — OpenAI-compatible chat completions with image support).
+  app.post("/api/courses/photo-read", async (req, res) => {
+    if (!process.env.VISION_API_KEY) {
+      return res.status(501).json({ message: "Photo reading is not configured — enter the card manually" });
+    }
+    let image = req.body?.image;
+    if (typeof image !== "string" || image.length < 100) {
+      return res.status(400).json({ message: "No photo received" });
+    }
+    if (!image.startsWith("data:")) {
+      image = `data:image/jpeg;base64,${image}`;
+    }
+    try {
+      const base = (process.env.VISION_API_BASE || "https://api.openai.com/v1").replace(/\/$/, "");
+      const model = process.env.VISION_MODEL || "gpt-4o-mini";
+      const apiRes = await fetch(`${base}/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.VISION_API_KEY}` },
+        body: JSON.stringify({
+          model,
+          messages: [
+            {
+              role: "user",
+              content: [
+                {
+                  type: "text",
+                  text: "This is a photo of a golf course scorecard. Read the MEN'S (or the only) par row and handicap/stroke-index row for holes 1 through 18. Reply with ONLY a JSON object, no other text: {\"pars\": [18 numbers], \"handicaps\": [18 numbers 1-18]}. Use null for a value you genuinely cannot read. If the card has 9 holes only, still return 18 entries with nulls for the missing nine.",
+                },
+                { type: "image_url", image_url: { url: image } },
+              ],
+            },
+          ],
+          max_tokens: 600,
+        }),
+      });
+      if (!apiRes.ok) {
+        console.error("vision api error:", apiRes.status, (await apiRes.text()).slice(0, 300));
+        return res.status(502).json({ message: "Photo reading failed — try retaking or enter manually" });
+      }
+      const completion = await apiRes.json();
+      const text: string = completion?.choices?.[0]?.message?.content || "";
+      const jsonMatch = text.match(/\{[\s\S]*\}/);
+      if (!jsonMatch) {
+        return res.status(422).json({ message: "Could not read a scorecard from this photo — retake or enter manually" });
+      }
+      const parsed = JSON.parse(jsonMatch[0]);
+      const pars: (number | null)[] = Array.isArray(parsed.pars) ? parsed.pars.slice(0, 18) : [];
+      const hcps: (number | null)[] = Array.isArray(parsed.handicaps) ? parsed.handicaps.slice(0, 18) : [];
+      while (pars.length < 18) pars.push(null);
+      while (hcps.length < 18) hcps.push(null);
+      const readablePars = pars.filter((p) => typeof p === "number") as number[];
+      const readableHcps = hcps.filter((h) => typeof h === "number") as number[];
+      const complete = readablePars.length === 18 && readableHcps.length === 18 && new Set(readableHcps).size === 18;
+      res.json({
+        pars,
+        handicaps: hcps,
+        complete, // client: complete=true can prefill the grid; false = partial fill, user completes
+      });
+    } catch (e) {
+      console.error("photo-read failed:", e);
+      res.status(500).json({ message: "Photo reading failed — try again or enter manually" });
+    }
+  });
+
   // Create game
   app.post("/api/games", async (req, res) => {
     try {
