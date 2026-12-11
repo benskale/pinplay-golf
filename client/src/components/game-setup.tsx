@@ -1630,22 +1630,21 @@ export default function GameSetup({ onGameCreated, onStepChange }: GameSetupProp
             return null;
           })()}
 
-          {/* Community scorecard entry — manual, locks the card for everyone */}
-          {showScorecardEntry && selectedCourse && (
-            <ScorecardManualEntry
-              courseName={selectedCourse.name}
-              city={selectedCourse.city}
-              state={selectedCourse.state}
-              onConfirmed={(confirmedPars, confirmedHcps) => {
-                setPars(confirmedPars);
-                setStrokeIndexes(confirmedHcps);
-                setHcpRanksSource("course");
-                setShowParSetup(false);
-                setShowSISetup(false);
-              }}
-              onClose={() => setShowScorecardEntry(false)}
-            />
-          )}
+          {/* Community scorecard entry — modal, manual, locks the card for everyone */}
+          <ScorecardManualEntry
+            open={showScorecardEntry && !!selectedCourse}
+            courseName={selectedCourse?.name || ""}
+            city={selectedCourse?.city}
+            state={selectedCourse?.state}
+            onConfirmed={(confirmedPars, confirmedHcps) => {
+              setPars(confirmedPars);
+              setStrokeIndexes(confirmedHcps);
+              setHcpRanksSource("course");
+              setShowParSetup(false);
+              setShowSISetup(false);
+            }}
+            onClose={() => setShowScorecardEntry(false)}
+          />
 
           {/* Scorecard Manual Override — pars */}
           <button
