@@ -311,6 +311,20 @@ export function computeMainGameBalances(
   }
 
   if (["stroke_play", "scramble", "shamble", "team_scramble", "alternate_shot", "alternate_shot_4"].includes(t)) {
+    // Shamble Team Points is a positive-point game, not a stroke game: settle
+    // the team point difference across members (same shape as vegas).
+    if (t === "shamble" && (game.gameSettings as Record<string, any>)?.shambleMode === "teamPoints") {
+      const teams = game.teams?.length === 2
+        ? game.teams
+        : [players.slice(0, 2), players.slice(2)];
+      const sumA = teams[0].reduce((s, p) => s + total(p), 0);
+      const sumB = teams[1].reduce((s, p) => s + total(p), 0);
+      const diff = (sumA - sumB) / 2;
+      const out: Record<string, number> = {};
+      teams[0].forEach(p => { out[p] = diff * v; });
+      teams[1].forEach(p => { out[p] = -diff * v; });
+      return { balances: out, mode: "shamble team points diff" };
+    }
     return { balances: vsMean(true), mode: "strokes vs field" };
   }
 

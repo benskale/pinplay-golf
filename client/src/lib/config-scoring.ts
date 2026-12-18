@@ -126,6 +126,12 @@ export function scoreHoleWithConfig(
 
     case "scramble":
     case "shamble": {
+      // Shamble Team Points mode: both players' scores convert to points
+      // (eagle 8, birdie 4, par 2, bogey 1, double 0, triple-or-worse -1)
+      // and the team's points are summed. Highest team total wins.
+      if (config.id === "shamble" && settings.shambleMode === "teamPoints") {
+        return scoreShambleTeamPoints(players, strokes, deltas, teams, par);
+      }
       return scoreTeamStrokeScramble(players, strokes, deltas, teams, par);
     }
 
@@ -478,6 +484,35 @@ function scoreTeamStrokeScramble(
   teamB.forEach(p => { deltas[p] = scoreB; });
   const fmt = (d: number) => d === 0 ? "E" : d > 0 ? `+${d}` : `${d}`;
   const result = `${teamA.map(p => p.split(" ")[0]).join("+")} ${scoreA}(${fmt(scoreA - par)})  vs  ${teamB.map(p => p.split(" ")[0]).join("+")} ${scoreB}(${fmt(scoreB - par)})`;
+  return { pointDeltas: deltas, result, metadata: {} };
+}
+
+function scoreShambleTeamPoints(
+  players: string[],
+  strokes: Record<string, number>,
+  deltas: Record<string, number>,
+  teams: string[][],
+  par: number,
+): HoleScoreResult {
+  // Team Points shamble (owner spec): eagle 8 / birdie 4 / par 2 / bogey 1 /
+  // double 0 / triple-or-worse -1 (floor). Each player earns their own points;
+  // the team's hole total is the sum. Highest team total wins the round.
+  const [teamA, teamB] = teams.length === 2 ? teams : [[players[0], players[1]], [players[2], players[3]]];
+  const pts = (gross: number): number => {
+    const d = gross - par;
+    if (d <= -2) return 8;
+    if (d === -1) return 4;
+    if (d === 0) return 2;
+    if (d === 1) return 1;
+    if (d === 2) return 0;
+    return -1;
+  };
+  players.forEach(p => { deltas[p] = pts(strokes[p] ?? par); });
+  const fmt = (v: number) => v >= 0 ? `+${v}` : `${v}`;
+  const teamSum = (t: string[]) => t.reduce((s, p) => s + deltas[p], 0);
+  const teamStr = (t: string[]) =>
+    `${t.map(p => p.split(" ")[0]).join("+")} ${fmt(teamSum(t))} (${t.map(p => `${p.split(" ")[0]} ${fmt(deltas[p])}`).join(" · ")})`;
+  const result = `${teamStr(teamA)}  vs  ${teamStr(teamB)}`;
   return { pointDeltas: deltas, result, metadata: {} };
 }
 

@@ -1201,6 +1201,36 @@ export default function GameSetup({ onGameCreated, onStepChange }: GameSetupProp
         </div>
       )}
 
+      {/* Shamble scoring mode: best ball or team points */}
+      {selectedGame?.id === "shamble" && (
+        <div className="bg-card rounded-xl shadow-card p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <Bookmark className="w-4 h-4 text-amber-500" />
+            <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">Scoring</p>
+          </div>
+          <p className="text-[0.6875rem] text-gray-400">Both players hit from the best drive, then play their own ball in.</p>
+          <div className="flex gap-2">
+            {[
+              { v: "bestBall", l: "Best Ball", d: "Team's low ball counts, vs par" },
+              { v: "teamPoints", l: "Team Points", d: "Eagle 8 · birdie 4 · par 2 · bogey 1 · dbl 0 · trp −1" },
+            ].map(opt => (
+              <button
+                key={opt.v}
+                onClick={() => setGameSettings(prev => ({ ...prev, shambleMode: opt.v as "bestBall" | "teamPoints" }))}
+                className={`flex-1 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
+                  (gameSettings.shambleMode ?? "bestBall") === opt.v
+                    ? "bg-primary-500 text-white"
+                    : "bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300"
+                }`}
+              >
+                <div className="font-semibold">{opt.l}</div>
+                <div className="text-[0.625rem] opacity-70 mt-0.5">{opt.d}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Best Ball counting scores */}
       {(selectedGame?.id === "best_ball_2" || selectedGame?.id === "best_ball_4") && (
         <div className="bg-card rounded-xl shadow-card p-4 space-y-3">

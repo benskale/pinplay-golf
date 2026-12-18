@@ -67,8 +67,26 @@ export function FinalStandings({ game, onNewGame }: FinalStandingsProps) {
       toast({ title: "Failed to update hole", variant: "destructive" });
     }
   };
-  const lower = isLowerBetter(displayGame.gameType);
+  const lower = isLowerBetter(displayGame.gameType) &&
+    !(displayGame.gameType === "shamble" && (displayGame.gameSettings as Record<string, any>)?.shambleMode === "teamPoints");
   const isWolfGame = game.gameType === "wolf" || game.gameType === "wolf_3";
+
+  // Shamble drive tally: whose tee shot was taken across the round
+  const shambleDriveTally = (() => {
+    if (game.gameType !== "shamble") return null;
+    const tally: Record<string, number> = {};
+    game.holeHistory.forEach(h => {
+      const drives = h.metadata?.drives;
+      if (drives && typeof drives === "object") {
+        Object.values(drives).forEach((name: any) => {
+          if (typeof name === "string") tally[name] = (tally[name] || 0) + 1;
+        });
+      }
+    });
+    return Object.keys(tally).length > 0
+      ? (Object.entries(tally) as [string, number][]).sort((a, b) => b[1] - a[1])
+      : null;
+  })();
 
   // Dollar value per point for the main game
   const pointValue = isTournamentGame ? 0 : ((game.gameSettings as any)?.pointValue || 0);
@@ -395,6 +413,40 @@ export function FinalStandings({ game, onNewGame }: FinalStandingsProps) {
             </div>
           </CardContent>
         </Card>
+
+        {/* Shamble Drive Tally */}
+        {shambleDriveTally && (
+          <Card>
+            <CardContent className="p-6">
+              <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-200 mb-1">
+                Drive Tally 🏌️
+              </h3>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
+                Whose tee shot was taken this round
+              </p>
+              <div className="space-y-2.5">
+                {shambleDriveTally.map(([name, count]) => {
+                  const max = shambleDriveTally[0][1] || 1;
+                  return (
+                    <div key={name} className="flex items-center gap-3">
+                      <p className="text-sm font-medium text-gray-800 dark:text-gray-200 w-20 truncate">
+                        {name.split(" ")[0]}
+                      </p>
+                      <div className="flex-1 h-6 bg-gray-100 dark:bg-gray-800 rounded-lg overflow-hidden">
+                        <div
+                          className="h-full bg-amber-400/80 rounded-lg flex items-center justify-end pr-2 transition-all"
+                          style={{ width: `${Math.max(12, Math.round(100 * count / max))}%` }}
+                        >
+                          <span className="text-[0.6875rem] font-bold text-amber-900">{count}</span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Game Summary */}
         <Card>

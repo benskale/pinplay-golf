@@ -59,6 +59,10 @@ export default function ActiveGame({ game, myPlayer, gameActions, onAbort }: Act
   const [tab, setTab] = useState<Tab>("scoring");
   const [holeStrokes, setHoleStrokes] = useState<Record<string, number>>({});
 
+  // Shamble drive tracking: whose tee shot was taken, one per team
+  // (team index -> player name). Pure tally, never affects scoring.
+  const [shambleDrives, setShambleDrives] = useState<Record<string, string>>({});
+
   // Wolf / rotating player decision
   const [wolfDecision, setWolfDecision] = useState<string | null>(null); // "alone" | "blind" | partner name
 
@@ -147,7 +151,10 @@ export default function ActiveGame({ game, myPlayer, gameActions, onAbort }: Act
   const isStrokes = ["stroke_play", "match_play", "nassau", "nassau_4", "best_ball_2", "best_ball_4",
     "skins", "skins_3", "skins_4", "stableford", "par_birdie", "sixes", "split_sixes"].includes(game.gameType);
   const isPar3 = currentPar === 3;
-  const isTeamStrokes = ["scramble", "alternate_shot", "alternate_shot_4", "shamble"].includes(game.gameType);
+  const shamblePointsMode = game.gameType === "shamble" &&
+    (game.gameSettings as Record<string, any>)?.shambleMode === "teamPoints";
+  const isTeamStrokes = ["scramble", "alternate_shot", "alternate_shot_4", "shamble"].includes(game.gameType)
+    && !shamblePointsMode; // Team Points shamble: every player enters their own score
 
   // Dollar value per point (0 = tracking only, no money)
   const pointValue = (game.gameSettings as any)?.pointValue || 0;
@@ -260,12 +267,17 @@ export default function ActiveGame({ game, myPlayer, gameActions, onAbort }: Act
     // Merge CTP into metadata since calcHoleResult doesn't pass it through
     const finalMeta = { ...calculatedResult.metadata };
     if (closestToPin) finalMeta.closestToPin = closestToPin;
+    // Shamble drive tally for the end-of-round recap
+    if (game.gameType === "shamble" && Object.keys(shambleDrives).length > 0) {
+      finalMeta.drives = { ...shambleDrives };
+    }
     // Ensure mini-games data is in metadata
     if (extraMeta.miniGames) finalMeta.miniGames = extraMeta.miniGames;
     if (pressBets.length > 0) finalMeta.pressBets = pressBets;
     gameActions.completeHole(calculatedResult.pointDeltas, fullStrokes, calculatedResult.result, finalMeta);
     setWolfDecision(null);
     setHoleStrokes({});
+    setShambleDrives({});
     setBbbWinners({});
     setHammerValue(1);
     setDotAchievements({});
@@ -885,6 +897,46 @@ export default function ActiveGame({ game, myPlayer, gameActions, onAbort }: Act
                                 ...prev,
                                 [key]: prev[key as keyof typeof bbbWinners] === player ? undefined : player
                               }))}>
+                              {player.split(" ")[0]}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* ── SHAMBLE DRIVE TRACKER (whose tee shot was taken) ── */}
+              {game.gameType === "shamble" && (
+                <Card className="border-amber-200 dark:border-amber-800">
+                  <CardContent className="p-4">
+                    <div className="flex items-center gap-2 mb-1">
+                      <Flag className="w-4 h-4 text-amber-500" />
+                      <h3 className="text-[0.9375rem] font-semibold text-gray-800 dark:text-gray-200 leading-none">
+                        Whose drive was taken? 🏌️
+                      </h3>
+                    </div>
+                    <p className="text-[0.6875rem] text-gray-400 mb-3">One per team. Tracked for the end-of-round tally.</p>
+                    {teams.map((team, ti) => (
+                      <div key={ti} className="mb-2 last:mb-0">
+                        <p className="text-[0.6875rem] font-semibold text-gray-500 dark:text-gray-400 mb-1">
+                          Team {ti + 1}
+                        </p>
+                        <div className="flex gap-2 flex-wrap">
+                          {team.map(player => (
+                            <button key={player}
+                              className={`px-3 py-2 rounded-xl text-xs font-medium border transition-all ${
+                                shambleDrives[String(ti)] === player
+                                  ? "bg-amber-500 text-white border-amber-500 shadow-sm"
+                                  : "bg-gray-100 dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:border-amber-400"
+                              }`}
+                              onClick={() => setShambleDrives(prev => {
+                                const next = { ...prev };
+                                if (next[String(ti)] === player) delete next[String(ti)];
+                                else next[String(ti)] = player;
+                                return next;
+                              })}>
                               {player.split(" ")[0]}
                             </button>
                           ))}

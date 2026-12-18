@@ -201,8 +201,9 @@ export const GAME_DEFINITIONS: Record<string, GameDef> = {
   },
   shamble: {
     id: "shamble", name: "Shamble", playerCounts: [4, 5],
-    description: "Best tee shot chosen for all. Each player then plays their own ball. Best ball counts.",
-    isTeamGame: true, needsHandicap: false, carryover: false,
+    description: "Best tee shot chosen per team, then everyone plays their own ball in. Best ball or Team Points scoring.",
+    detailedDescription: "Two teams of 2. Both players hit from the best tee shot of their team, then each plays their own ball to the hole. Two scoring modes: Best Ball (classic — the team's low net ball counts, stroke play vs par) or Team Points (every player's score converts to points — eagle 8, birdie 4, par 2, bogey 1, double 0, triple or worse -1 — and both teammates' points count toward the team total; highest team total wins). The app also tracks whose tee shot was chosen each hole and totals it at the end of the round.",
+    isTeamGame: true, needsHandicap: false, carryover: false, customizable: true,
   },
   nassau_4: {
     id: "nassau_4", name: "Nassau (2v2)", playerCounts: [4, 5],
@@ -417,14 +418,17 @@ export interface LeaderboardEntry {
 
 export function getLeaderboard(game: Game): LeaderboardEntry[] {
   const { players, totalScores, gameType, holeHistory, handicaps } = game;
-  const lower = isLowerBetter(gameType);
+  const shamblePoints = gameType === "shamble" && (game as any).gameSettings?.shambleMode === "teamPoints";
+  const lower = isLowerBetter(gameType) && !shamblePoints;
   const holesPlayed = holeHistory.length;
 
   const entries = players.map(p => {
     const raw = totalScores[p] || 0;
     let displayScore = "";
 
-    if (["stroke_play", "scramble", "alternate_shot", "alternate_shot_4", "shamble"].includes(gameType)) {
+    if (shamblePoints) {
+      displayScore = raw >= 0 ? `+${raw}` : `${raw}`;
+    } else if (["stroke_play", "scramble", "alternate_shot", "alternate_shot_4", "shamble"].includes(gameType)) {
       const diff = raw - (game.pars.slice(0, holesPlayed).reduce((a, b) => a + b, 0));
       displayScore = holesPlayed === 0 ? "E" : diff === 0 ? "E" : diff > 0 ? `+${diff}` : `${diff}`;
     } else if (["match_play", "nassau", "best_ball_2"].includes(gameType)) {
@@ -487,6 +491,20 @@ export function getGameStatus(game: Game): string {
     const leader = scoreA > scoreB ? teamA : teamB;
     const up = Math.abs(scoreA - scoreB);
     return `${leader.map(p => p.split(" ")[0]).join("+")} ${up} UP · ${holesLeft} to play`;
+  }
+
+  if (gameType === "shamble" && (game as any).gameSettings?.shambleMode === "teamPoints") {
+    // Team Points shamble: team totals from summed player points.
+    const [teamA, teamB] = teams.length === 2 ? teams : [[players[0], players[1]], [players[2], players[3]]];
+    const sum = (t: string[]) => t.reduce((s, p) => s + (totalScores[p] || 0), 0);
+    const a = sum(teamA), b = sum(teamB);
+    const n = (v: number) => v >= 0 ? `+${v}` : `${v}`;
+    const fa = teamA.map(p => p.split(" ")[0]).join("+");
+    const fb = teamB.map(p => p.split(" ")[0]).join("+");
+    if (a === b) return `Teams tied at ${n(a)} · ${holesLeft} to play`;
+    return a > b
+      ? `${fa} ${n(a)} vs ${fb} ${n(b)} · ${holesLeft} to play`
+      : `${fb} ${n(b)} vs ${fa} ${n(a)} · ${holesLeft} to play`;
   }
 
   if (gameType === "best_ball_4" && ((game as any).gameSettings?.bestBallMode === "match")) {
